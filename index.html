@@ -1,0 +1,170 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<meta name="theme-color" content="#0b1220">
+<meta name="description" content="UFC AR: pelea con tus dedos contra un bot y duelo de 2 personas en el mismo móvil con computer vision. Procesado local, sin subir vídeo.">
+<title>UFC AR — Dedos vs Bot y Duelo 2P</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="assets/icons/icon-192.png">
+<link rel="apple-touch-icon" href="assets/icons/icon-192.png">
+<link rel="stylesheet" href="css/styles.css">
+<script type="importmap">
+{ "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js" } }
+</script>
+</head>
+<body>
+<main id="app">
+  <!-- Menú -->
+  <section id="menu" class="screen">
+    <h1>🥊 UFC <span>AR</span></h1>
+    <p class="tagline">Pelea con tus dedos contra un bot, o duelo de 2 personas en el mismo móvil. Computer vision en tu dispositivo: ningún frame sale del móvil.</p>
+
+    <div class="card">
+      <h2>📷 Cámara</h2>
+      <label>Cámara para los tres modos
+        <select id="camera-facing">
+          <option value="user" selected>Frontal</option>
+          <option value="environment">Trasera</option>
+        </select>
+      </label>
+      <p>La <strong>frontal</strong> se muestra en espejo, como un selfie. La <strong>trasera</strong> va sin espejo y los landmarks no se invierten. También puedes cambiarla en caliente durante la partida con el botón <strong>🔄 Cámara</strong> (en el PvP recalibra).</p>
+    </div>
+
+    <div class="card">
+      <h2>Modo A · Dedos vs Bot</h2>
+      <p>Un luchador 3D aparece sobre tu entorno real. Ataca con tu mano: puño = puñetazo, palma = golpe, índice = finger jab. Cuando el bot prepare un golpe se pondrá <strong>en rojo con anillo</strong> y saldrá un aviso con flecha: mueve la mano rápido hacia la flecha para esquivar, o palma abierta para bloquear.</p>
+      <label>Dificultad
+        <select id="difficulty">
+          <option value="facil" selected>Fácil · aviso 1,6 s, ataques lentos</option>
+          <option value="dificil">Difícil · aviso 1 s, más fuerte y seguido</option>
+        </select>
+      </label>
+      <label>Skin del bot <select id="skin-bot"></select></label>
+      <button id="start-finger" class="primary">▶ Jugar con cámara</button>
+      <button id="demo-finger">Probar demo sin cámara</button>
+    </div>
+
+    <div class="card">
+      <h2>Modo B · Duelo 2P, mismo móvil</h2>
+      <p>Dos personas frente a la cámara elegida a 2-3 m, cada uno fijo en su mitad. Elige vista: <strong>Horizontal</strong> (J1 izquierda, J2 derecha) o <strong>Vertical</strong> (mitades apiladas, J1 arriba, J2 abajo, cámara 9:16). Pantalla partida: en tu mitad ves al <strong>rival de frente</strong> copiando sus movimientos y una ventanita «TÚ». Golpes <strong>en sombra, sin contacto</strong>; el puñetazo tarda 400 ms en llegar: agáchate o sube la guardia para esquivarlo. Puedes cambiar de vista en pausa con el botón <strong>Vista</strong> (recalibra).</p>
+      <label>Vista
+        <select id="duel-layout">
+          <option value="horizontal" selected>Horizontal · J1 ◀ ▶ J2</option>
+          <option value="vertical">Vertical · J1 ▲ / J2 ▼</option>
+        </select>
+      </label>
+      <label>Rondas
+        <select id="rounds">
+          <option value="1">1 ronda</option>
+          <option value="3" selected>3 rondas</option>
+          <option value="5">5 rondas</option>
+        </select>
+      </label>
+      <label>Segundos por ronda
+        <select id="round-seconds">
+          <option value="30">30 s</option>
+          <option value="60" selected>60 s</option>
+          <option value="90">90 s</option>
+        </select>
+      </label>
+      <label>Skin J1 <select id="skin-j1"></select></label>
+      <label>Skin J2 <select id="skin-j2"></select></label>
+      <button id="start-duel" class="primary">▶ Jugar con cámara</button>
+      <button id="demo-duel">Probar demo sin cámara</button>
+    </div>
+
+    <div class="card">
+      <h2>Modo C · Marioneta por landmarks</h2>
+      <p>Elige una skin y el personaje se mueve exactamente como tú frente a la cámara.</p>
+      <label>Skin <select id="skin-puppet"></select></label>
+      <button id="start-puppet" class="primary">▶ Jugar con cámara</button>
+      <button id="demo-puppet">Probar demo sin cámara</button>
+    </div>
+
+    <p class="safety">⚠ Seguridad: espacio libre alrededor, distancia entre jugadores y <strong>prohibido el contacto físico</strong> en el duelo. La cámara requiere HTTPS o localhost.</p>
+    <p id="camera-permission" class="permission"></p>
+    <p class="permission">Fotos de skins: Pedro Sánchez © Pool Moncloa (atribución) · Santiago Abascal, Vox España (CC0) · Conor McGregor © Kremlin.ru (CC BY 4.0) · Jon Jones © K.O. Artist Sports (CC BY 3.0), vía Wikimedia Commons.</p>
+    <p id="menu-error" class="error hidden" role="alert"></p>
+  </section>
+
+  <!-- Juego -->
+  <section id="game" class="screen hidden">
+    <video id="camera-video" playsinline muted></video>
+    <div id="demo-bg" class="hidden"></div>
+    <canvas id="gl"></canvas>
+    <canvas id="overlay"></canvas>
+
+    <div id="hud" class="hidden">
+      <div class="hud-side left">
+        <div class="hud-name" id="name-left">Tú</div>
+        <div class="bar health"><div id="health-left"></div></div>
+        <div class="bar stamina"><div id="stamina-left"></div></div>
+      </div>
+      <div class="hud-center">
+        <div id="hud-timer">1:00</div>
+        <div id="hud-round">Ronda 1/3</div>
+        <div id="hud-combo"></div>
+      </div>
+      <div class="hud-side right">
+        <div class="hud-name" id="name-right">Bot</div>
+        <div class="bar health"><div id="health-right"></div></div>
+        <div class="bar stamina"><div id="stamina-right"></div></div>
+      </div>
+    </div>
+    <div id="hud-message"></div>
+    <div id="hud-hint"></div>
+
+    <div id="demo-controls" class="hidden">
+      <button data-attack="fist">✊ Puño</button>
+      <button data-attack="palm">✋ Palma</button>
+      <button data-attack="finger">☝ Índice</button>
+      <button data-attack="block">🛡 Bloqueo</button>
+    </div>
+
+    <div id="defense-controls" class="hidden">
+      <button data-defense="-1" aria-label="Esquiva izquierda">⬅ Esquiva</button>
+      <button data-defense="0" aria-label="Bloqueo">🛡 Bloqueo</button>
+      <button data-defense="1" aria-label="Esquiva derecha">Esquiva ➡</button>
+    </div>
+
+    <div id="duel-controls" class="hidden">
+      <button data-player="0">🥊 J1 golpea</button>
+      <button data-player="1">🥊 J2 golpea</button>
+    </div>
+
+    <div id="duel-live" class="hidden">
+      <button id="select-j1">Seleccionar J1</button>
+      <button id="select-j2">Seleccionar J2</button>
+      <button id="swap-ids">Intercambiar</button>
+      <button id="recalibrate">Recalibrar</button>
+      <button id="toggle-view">Vista: Horizontal</button>
+      <button class="switch-camera-btn" type="button">🔄 Cámara: Frontal</button>
+      <select id="live-skin-j1" aria-label="Skin J1 en vivo"></select>
+      <select id="live-skin-j2" aria-label="Skin J2 en vivo"></select>
+    </div>
+    <div id="puppet-live" class="hidden">
+      <select id="live-skin-puppet" aria-label="Skin marioneta en vivo"></select>
+    </div>
+
+    <div class="game-buttons">
+      <button class="switch-camera-btn camera-switch" type="button">🔄 Cámara: Frontal</button>
+      <button id="pause-btn" aria-label="Pausa">⏸</button>
+      <button id="quit-btn" aria-label="Salir">✕</button>
+    </div>
+    <div id="loading" class="hidden">Cargando modelos de visión…</div>
+    <div id="orientation-tip" class="hidden" role="status"></div>
+  </section>
+
+  <!-- Resultados -->
+  <section id="results" class="screen hidden">
+    <h2 id="results-title">Resultado</h2>
+    <div id="results-body"></div>
+    <button id="rematch-btn" class="primary">↻ Revancha</button>
+    <button id="menu-btn">Volver al menú</button>
+  </section>
+</main>
+<script type="module" src="js/main.js"></script>
+</body>
+</html>

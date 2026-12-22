@@ -1,0 +1,6 @@
+{
+  "name": "ufc-ar",
+  "private": true,
+  "type": "module",
+  "scripts": { "test": "node tests/combat.test.js", "start": "npx serve ." }
+}
